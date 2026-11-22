@@ -65,6 +65,9 @@ function slotsFor(now = new Date(), days = 7) {
 
 async function findClient(pool) {
   if (process.env.SOCIAL_AUTOPILOT_CLIENT_ID) return process.env.SOCIAL_AUTOPILOT_CLIENT_ID;
+  // the client that already carries the most posts is the real one
+  const busy = await pool.query(`SELECT client_id AS id, COUNT(*) AS n FROM posts WHERE created_at > NOW() - INTERVAL '30 days' AND client_id IN (SELECT id FROM clients WHERE name ILIKE '%nnit%') GROUP BY client_id ORDER BY COUNT(*) DESC, client_id ASC LIMIT 1`);
+  if (busy.rows[0]) return busy.rows[0].id;
   for (const like of ['%nnit cloud%', '%nnit enterprise%', '%nnit%']) {
     const r = await pool.query('SELECT id FROM clients WHERE name ILIKE $1 ORDER BY id ASC LIMIT 1', [like]);
     if (r.rows[0]) return r.rows[0].id;
@@ -77,13 +80,15 @@ async function ensure(pool, opts = {}) {
   const now = opts.now || new Date();
   const clientId = await findClient(pool);
   if (clientId == null) return { added: 0, reason: 'no client found' };
-  const ex = await pool.query(`SELECT content, scheduled_time FROM posts WHERE client_id = $1 AND scheduled_time > $2`, [clientId, new Date(now.getTime() - 14 * 864e5).toISOString()]);
+  // publishing is per platform, not per client: remove any of our own still-unsent posts that sit on another client
+  await pool.query(`DELETE FROM posts WHERE status = 'scheduled' AND client_id <> $1 AND content = ANY($2)`, [clientId, BANK.map(bodyOf)]);
+  const ex = await pool.query(`SELECT content, scheduled_time FROM posts WHERE scheduled_time > $1`, [new Date(now.getTime() - 14 * 864e5).toISOString()]);
   const rows = ex.rows.map((r) => ({ content: String(r.content || ''), t: new Date(r.scheduled_time).getTime() }));
   const lastUse = new Map(); for (const r of rows) for (let i = 0; i < BANK.length; i++) if (r.content.startsWith(BANK[i].text)) lastUse.set(i, Math.max(lastUse.get(i) || 0, r.t));
   let added = 0;
   for (const slot of slotsFor(now, 7)) {
     const tt = slot.at.getTime();
-    if (rows.some((r) => Math.abs(r.t - tt) < 30 * 6e4)) continue;
+    if (rows.some((r) => Math.abs(r.t - tt) < 90 * 6e4)) continue;
     let pick = -1, best = Infinity;
     for (let k = 0; k < BANK.length; k++) {
       const i = (Math.floor(tt / 864e5) * 3 + Math.round(slot.at.getUTCHours()) + k * 7) % BANK.length;

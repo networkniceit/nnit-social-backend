@@ -4,9 +4,11 @@ const { ensure, slotsFor, BANK, bodyOf, berlinToUtc } = require('./post-autopilo
 function fakePool(existing = []) {
   const posts = existing.slice();
   return { posts, async query(sql, p) {
+    if (/GROUP BY client_id/.test(sql)) return { rows: [{ id: 4, n: 20 }] };
     if (/FROM clients/.test(sql)) return { rows: [{ id: 4 }] };
+    if (/DELETE FROM posts/.test(sql)) { for (let i = posts.length - 1; i >= 0; i--) if ((posts[i].client_id != null && posts[i].client_id !== p[0]) && p[1].includes(posts[i].content)) posts.splice(i, 1); return { rows: [] }; }
     if (/FROM posts/.test(sql)) return { rows: posts.map((x) => ({ content: x.content, scheduled_time: x.scheduled_time })) };
-    if (/INSERT INTO posts/.test(sql)) { posts.push({ content: p[1], scheduled_time: p[3], platforms: p[2] }); return { rows: [] }; }
+    if (/INSERT INTO posts/.test(sql)) { posts.push({ content: p[1], scheduled_time: p[3], platforms: p[2], client_id: p[0] }); return { rows: [] }; }
     throw new Error('unexpected sql ' + sql);
   } };
 }
@@ -26,6 +28,14 @@ test('never repeats a text inside the horizon and not twice the same app per day
 test('existing manual posts are not duplicated', async () => {
   const slot = slotsFor(NOW)[0].at.toISOString(); const pool = fakePool([{ content: 'manual post', scheduled_time: slot }]);
   await ensure(pool, { now: NOW }); assert.strictEqual(pool.posts.filter((p) => Math.abs(new Date(p.scheduled_time) - new Date(slot)) < 30 * 6e4).length, 1);
+});
+test('manual posts of any client one hour off still block the slot, and wrong-client autopilot posts are removed', async () => {
+  const first = slotsFor(NOW)[0].at; const manual = new Date(first.getTime() + 60 * 6e4).toISOString();
+  const wrong = { content: bodyOf(BANK[0]), scheduled_time: new Date(NOW.getTime() + 30 * 36e5).toISOString(), client_id: 1 };
+  const pool = fakePool([{ content: 'manual', scheduled_time: manual, client_id: 9 }, wrong]);
+  await ensure(pool, { now: NOW });
+  assert.ok(!pool.posts.includes(wrong), 'wrong-client autopilot post removed');
+  assert.strictEqual(pool.posts.filter((p) => Math.abs(new Date(p.scheduled_time) - first) < 90 * 6e4 && p.content !== 'manual').length, 0);
 });
 test('texts carry no invented claims', () => {
   const bad = [/\b(guarantee[sd]?|100% (safe|secure)|best in the world|#1|number one|world[- ]class)\b/i, /\b\d[\d.,]*\s?(users|players|customers|downloads|installs|reviews|stars)\b/i, /(€|\$|£)\s?\d/, /\b(trusted by|loved by|award[- ]winning|as seen (on|in))\b/i, /(google play|app store)\b.*\b(download|available)/i];
