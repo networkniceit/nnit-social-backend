@@ -6,7 +6,7 @@ function fakePool(existing = []) {
   return { posts, async query(sql, p) {
     if (/GROUP BY client_id/.test(sql)) return { rows: [{ id: 4, n: 20 }] };
     if (/FROM clients/.test(sql)) return { rows: [{ id: 4 }] };
-    if (/DELETE FROM posts/.test(sql)) { for (let i = posts.length - 1; i >= 0; i--) if ((posts[i].client_id != null && posts[i].client_id !== p[0]) && p[1].includes(posts[i].content)) posts.splice(i, 1); return { rows: [] }; }
+    if (/DELETE FROM posts/.test(sql)) { for (let i = posts.length - 1; i >= 0; i--) if ((posts[i].client_id != null && String(posts[i].client_id) !== String(p[0])) && p[1].includes(posts[i].content)) posts.splice(i, 1); return { rows: [] }; }
     if (/FROM posts/.test(sql)) return { rows: posts.map((x) => ({ content: x.content, scheduled_time: x.scheduled_time })) };
     if (/INSERT INTO posts/.test(sql)) { posts.push({ content: p[1], scheduled_time: p[3], platforms: p[2], client_id: p[0] }); return { rows: [] }; }
     throw new Error('unexpected sql ' + sql);

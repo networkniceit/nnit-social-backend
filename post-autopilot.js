@@ -66,7 +66,7 @@ function slotsFor(now = new Date(), days = 7) {
 async function findClient(pool) {
   if (process.env.SOCIAL_AUTOPILOT_CLIENT_ID) return process.env.SOCIAL_AUTOPILOT_CLIENT_ID;
   // the client that already carries the most posts is the real one
-  const busy = await pool.query(`SELECT client_id AS id, COUNT(*) AS n FROM posts WHERE created_at > NOW() - INTERVAL '30 days' AND client_id IN (SELECT id FROM clients WHERE name ILIKE '%nnit%') GROUP BY client_id ORDER BY COUNT(*) DESC, client_id ASC LIMIT 1`);
+  const busy = await pool.query(`SELECT client_id AS id, COUNT(*) AS n FROM posts WHERE created_at > NOW() - INTERVAL '30 days' AND client_id::text IN (SELECT id::text FROM clients WHERE name ILIKE '%nnit%') GROUP BY client_id ORDER BY COUNT(*) DESC, client_id ASC LIMIT 1`);
   if (busy.rows[0]) return busy.rows[0].id;
   for (const like of ['%nnit cloud%', '%nnit enterprise%', '%nnit%']) {
     const r = await pool.query('SELECT id FROM clients WHERE name ILIKE $1 ORDER BY id ASC LIMIT 1', [like]);
@@ -81,7 +81,7 @@ async function ensure(pool, opts = {}) {
   const clientId = await findClient(pool);
   if (clientId == null) return { added: 0, reason: 'no client found' };
   // publishing is per platform, not per client: remove any of our own still-unsent posts that sit on another client
-  await pool.query(`DELETE FROM posts WHERE status = 'scheduled' AND client_id <> $1 AND content = ANY($2)`, [clientId, BANK.map(bodyOf)]);
+  await pool.query(`DELETE FROM posts WHERE status = 'scheduled' AND client_id::text <> $1::text AND content = ANY($2::text[])`, [String(clientId), BANK.map(bodyOf)]);
   const ex = await pool.query(`SELECT content, scheduled_time FROM posts WHERE scheduled_time > $1`, [new Date(now.getTime() - 14 * 864e5).toISOString()]);
   const rows = ex.rows.map((r) => ({ content: String(r.content || ''), t: new Date(r.scheduled_time).getTime() }));
   const lastUse = new Map(); for (const r of rows) for (let i = 0; i < BANK.length; i++) if (r.content.startsWith(BANK[i].text)) lastUse.set(i, Math.max(lastUse.get(i) || 0, r.t));
@@ -100,7 +100,7 @@ async function ensure(pool, opts = {}) {
       for (let i = 0; i < BANK.length; i++) { if ((lastUse.get(i) || 0) === 0 && !sameDay.some((r) => r.content.includes(SITE + BANK[i].path))) { pick = i; best = 0; break; } }
     }
     const content = bodyOf(BANK[pick]);
-    await pool.query(`INSERT INTO posts (client_id, content, platforms, scheduled_time, media, hashtags, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, 'scheduled', NOW())`, [clientId, content, JSON.stringify(slot.platforms), slot.at.toISOString(), '[]', '[]']);
+    await pool.query(`INSERT INTO posts (client_id, content, platforms, scheduled_time, media, hashtags, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, 'scheduled', NOW())`, [String(clientId), content, JSON.stringify(slot.platforms), slot.at.toISOString(), '[]', '[]']);
     rows.push({ content, t: tt }); lastUse.set(pick, tt); added++;
   }
   return { added, clientId };
