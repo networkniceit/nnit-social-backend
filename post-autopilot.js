@@ -1,0 +1,112 @@
+'use strict';
+// Post autopilot: keeps the next 7 days of posts scheduled for the NNIT client, 3 per day (09:00, 13:00, 18:00 Berlin time).
+// No AI and no cost: texts come from a fixed bank written only from facts about the real apps. Never repeats a text recently used.
+// The existing scheduler (runScheduler) publishes them. Switch off with SOCIAL_AUTOPILOT=0.
+const SITE = process.env.SOCIAL_AUTOPILOT_SITE || 'https://nnit-enterprise-web-production.up.railway.app';
+const TZ = 'Europe/Berlin';
+const SLOTS = [{ h: 9, platforms: ['facebook', 'linkedin'] }, { h: 13, platforms: ['facebook', 'linkedin'] }, { h: 18, platforms: ['facebook'] }];
+const CF = '/nnit-chromaforce/index.html', DI = '/nnit-district/index.html', ML = '/nnit-mobility-lab/index.html', HOME = '/promo/index.html';
+const T = (text, path, tags) => ({ text, path, tags });
+const BANK = [
+  T('NNIT Chromaforce is a 3D action game that runs right in your browser. Nine districts, partners fighting beside you, and ranks from Rookie to Legendary. Free to play.', CF, '#browsergame #freetoplay #action'),
+  T('Climb the ranks in NNIT Chromaforce: every rank unlocks new powers like Dragon Surge, Aegis Shield and Chrono Slow. Which one will you pick first?', CF, '#chromaforce #gaming #browsergame'),
+  T('Weapon camos in NNIT Chromaforce are earned, not bought: kills and headshots unlock them. Play free in your browser, no download.', CF, '#chromaforce #fps #freetoplay'),
+  T('New day, new daily challenge in NNIT Chromaforce. Nine districts are waiting. Free, in your browser.', CF, '#dailychallenge #browsergame #gaming'),
+  T('You never fight alone in NNIT Chromaforce: partners fight alongside you across nine districts. Try it free.', CF, '#coop #chromaforce #freetoplay'),
+  T('From Rookie to Legendary: how far can you get in NNIT Chromaforce? Free 3D action, nothing to install.', CF, '#gaming #browsergame #challenge'),
+  T('NNIT District is a squad shooter in your browser. Pick Engineer, Scout, Medic or Sentinel and deploy with four squadmates against five rival bots. Free to play.', DI, '#squadshooter #browsergame #freetoplay'),
+  T('Engineer, Scout, Medic or Sentinel? In NNIT District your class changes how your squad plays. Quick match or full match, free in your browser.', DI, '#nnitdistrict #gaming #teamplay'),
+  T('Short on time? NNIT District has a quick match mode. Five minutes, four squadmates, five rival bots. Free.', DI, '#quickmatch #browsergame #shooter'),
+  T('Squad tactics beat solo aim: in NNIT District a Medic keeps the team alive and a Scout finds the way. Play free, no download.', DI, '#squadshooter #tactics #freetoplay'),
+  T('NNIT Mobility Lab: design a four-legged hydrogen rider or a free-flying camera robot, simulate it and export a spec sheet. Figures are simulation estimates. Free to try.', ML, '#robotics #engineering #simulation'),
+  T('Curious how a walking robot or a camera drone comes together? Build one in NNIT Mobility Lab and export your own spec sheet. Simulation estimates only.', ML, '#robot #design #stem'),
+  T('Engineering students and tinkerers: NNIT Mobility Lab lets you design, simulate and export a robot concept in your browser. Free.', ML, '#engineering #stem #robotics'),
+  T('One founder in Minden, Germany, building free browser games, AI tools and apps: NNIT Enterprise. Come and play what we have made so far.', HOME, '#indiedev #madeingermany #buildinpublic'),
+  T('We build in the open at NNIT Enterprise: games, labs and AI tools made by one founder. Everything you can play today is free.', HOME, '#buildinpublic #indiedev #freetoplay'),
+  T('Self-taught, one-founder, product first. NNIT Enterprise keeps shipping free games and tools you can try right in your browser.', HOME, '#selftaught #indiedev #nnit'),
+  T('No downloads, no sign-up walls for the games: NNIT Chromaforce, NNIT District and NNIT Mobility Lab all run in your browser.', HOME, '#browsergames #freetoplay #nnit'),
+  T('Three things you can try free today at NNIT Enterprise: a 3D action game, a squad shooter and a robot design lab.', HOME, '#freetoplay #gaming #robotics'),
+  T('What does it take to build a real software platform? NNIT Academy now has a course, How NNIT Enterprise Is Built, with labs and quizzes, in 13 languages.', HOME, '#learntocode #softwareengineering #academy'),
+  T('Learn by reading a real system: the NNIT Academy engineering course walks through modules, security, safe releases and keeping automation agents under control.', HOME, '#softwareengineering #learning #nodejs'),
+  T('Secrets belong on the server, never in the browser. That is one lesson from the NNIT Academy engineering course, available in 13 languages.', HOME, '#cybersecurity #webdev #learning'),
+  T('Automation needs limits: caps per day, no repeats, and a human for anything that needs a login or a decision. A lesson from building NNIT Enterprise.', HOME, '#automation #ai #buildinpublic'),
+  T('Two more NNIT games are in the workshop: The Lantern Knight and the NNIT Office Suite for Android. Not released yet. Follow along.', HOME, '#comingsoon #indiegame #android'),
+  T('The Lantern Knight: three nights, one lantern, one boss. Made in NNIT Game Studio and still in preparation.', HOME, '#indiegame #comingsoon #pixelart'),
+  T('NNIT Office Suite for Android (AI writer, translator, PDF tools, OCR, QR codes) is in testing and not released yet. We will tell you when it is.', HOME, '#android #productivity #comingsoon'),
+  T('Good games for a short break: NNIT Chromaforce for action, NNIT District for team shooting. Both free in your browser.', HOME, '#gaming #freetoplay #browsergames'),
+  T('Playing on a laptop, phone or tablet? The NNIT games open in a normal browser. Free to play, nothing to install.', HOME, '#browsergames #crossplatform #freetoplay'),
+  T('Which would you play first: NNIT Chromaforce (3D action) or NNIT District (squad shooter)? Tell us in the comments.', HOME, '#gaming #poll #freetoplay'),
+  T('Mobility Lab question of the day: four legs or free-flying? Pick a robot concept and simulate it in your browser.', ML, '#robotics #stem #engineering'),
+  T('NNIT Chromaforce tip: use partners and powers together. Chrono Slow gives your squad time to reposition. Free to play.', CF, '#chromaforce #gamingtips #browsergame'),
+  T('NNIT District tip: let the Sentinel hold the line while the Scout flanks. Free squad shooter in your browser.', DI, '#nnitdistrict #gamingtips #squadshooter'),
+  T('NNIT Enterprise ist ein Ein-Personen-Unternehmen aus Minden. Wir bauen kostenlose Browser-Spiele, KI-Werkzeuge und Apps. Probier sie aus.', HOME, '#minden #madeingermany #browsergames'),
+  T('NNIT Chromaforce: 3D-Action im Browser mit neun Bezirken, Partnern an deiner Seite und Rängen von Rookie bis Legendary. Kostenlos spielen.', CF, '#browsergame #kostenlos #action'),
+  T('NNIT District: Squad-Shooter im Browser. Wähle Engineer, Scout, Medic oder Sentinel und tritt mit vier Mitspielern gegen fünf Rivalen-Bots an. Kostenlos.', DI, '#shooter #browsergame #kostenlos'),
+  T('NNIT Mobility Lab: Entwirf einen vierbeinigen Wasserstoff-Läufer oder einen fliegenden Kamera-Roboter und simuliere ihn. Werte sind Simulationsschätzungen.', ML, '#robotik #technik #simulation'),
+  T('Aus Minden für alle: kostenlose Browser-Spiele und Werkzeuge von NNIT Enterprise. Schau vorbei und spiel mit.', HOME, '#indiegame #minden #kostenlos'),
+];
+const bodyOf = (b) => `${b.text}\n\n${SITE}${b.path}\n\n${b.tags}`;
+
+// Berlin wall-clock hour -> UTC Date (handles summer/winter time)
+function berlinToUtc(y, m, d, h) {
+  const off = (ms) => { const p = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date(ms)).reduce((a, x) => (a[x.type] = x.value, a), {}); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - ms; };
+  let guess = Date.UTC(y, m - 1, d, h, 0); guess -= off(guess); guess = Date.UTC(y, m - 1, d, h, 0) - off(guess);
+  return new Date(guess);
+}
+function slotsFor(now = new Date(), days = 7) {
+  const out = [];
+  for (let i = 0; i <= days; i++) {
+    const day = new Date(now.getTime() + i * 864e5);
+    const p = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(day).split('-').map(Number);
+    for (const s of SLOTS) { const at = berlinToUtc(p[0], p[1], p[2], s.h); if (at.getTime() > now.getTime() + 10 * 6e4 && at.getTime() <= now.getTime() + days * 864e5) out.push({ at, platforms: s.platforms }); }
+  }
+  return out;
+}
+
+async function findClient(pool) {
+  if (process.env.SOCIAL_AUTOPILOT_CLIENT_ID) return process.env.SOCIAL_AUTOPILOT_CLIENT_ID;
+  for (const like of ['%nnit cloud%', '%nnit enterprise%', '%nnit%']) {
+    const r = await pool.query('SELECT id FROM clients WHERE name ILIKE $1 ORDER BY id ASC LIMIT 1', [like]);
+    if (r.rows[0]) return r.rows[0].id;
+  }
+  return null;
+}
+
+// Fills every empty slot in the next 7 days. Safe to run any number of times.
+async function ensure(pool, opts = {}) {
+  const now = opts.now || new Date();
+  const clientId = await findClient(pool);
+  if (clientId == null) return { added: 0, reason: 'no client found' };
+  const ex = await pool.query(`SELECT content, scheduled_time FROM posts WHERE client_id = $1 AND scheduled_time > $2`, [clientId, new Date(now.getTime() - 14 * 864e5).toISOString()]);
+  const rows = ex.rows.map((r) => ({ content: String(r.content || ''), t: new Date(r.scheduled_time).getTime() }));
+  const lastUse = new Map(); for (const r of rows) for (let i = 0; i < BANK.length; i++) if (r.content.startsWith(BANK[i].text)) lastUse.set(i, Math.max(lastUse.get(i) || 0, r.t));
+  let added = 0;
+  for (const slot of slotsFor(now, 7)) {
+    const tt = slot.at.getTime();
+    if (rows.some((r) => Math.abs(r.t - tt) < 30 * 6e4)) continue;
+    let pick = -1, best = Infinity;
+    for (let k = 0; k < BANK.length; k++) {
+      const i = (Math.floor(tt / 864e5) * 3 + Math.round(slot.at.getUTCHours()) + k * 7) % BANK.length;
+      const u = lastUse.get(i) || 0; if (u < best) { best = u; pick = i; if (u === 0) break; }
+    }
+    // the day's other posts must differ in app: avoid two posts of the same path on one day
+    const sameDay = rows.filter((r) => Math.abs(r.t - tt) < 20 * 36e5);
+    if (best !== 0 || sameDay.some((r) => r.content.includes(SITE + BANK[pick].path))) {
+      for (let i = 0; i < BANK.length; i++) { if ((lastUse.get(i) || 0) === 0 && !sameDay.some((r) => r.content.includes(SITE + BANK[i].path))) { pick = i; best = 0; break; } }
+    }
+    const content = bodyOf(BANK[pick]);
+    await pool.query(`INSERT INTO posts (client_id, content, platforms, scheduled_time, media, hashtags, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, 'scheduled', NOW())`, [clientId, content, JSON.stringify(slot.platforms), slot.at.toISOString(), '[]', '[]']);
+    rows.push({ content, t: tt }); lastUse.set(pick, tt); added++;
+  }
+  return { added, clientId };
+}
+
+let started = false;
+function start(pool) {
+  if (started || process.env.SOCIAL_AUTOPILOT === '0') return false; started = true;
+  let busy = false;
+  const tick = async () => { if (busy) return; busy = true; try { const r = await ensure(pool); if (r.added) console.log(`[Autopilot] scheduled ${r.added} post(s)`); } catch (e) { console.error('[Autopilot]', e.message); } finally { busy = false; } };
+  setTimeout(tick, 30 * 1000); const t = setInterval(tick, 3 * 3600 * 1000); if (t.unref) t.unref();
+  console.log('[Autopilot] Started - keeps 7 days of posts scheduled'); return true;
+}
+module.exports = { start, ensure, slotsFor, BANK, bodyOf, berlinToUtc };

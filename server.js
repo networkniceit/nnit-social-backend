@@ -2219,3 +2219,4 @@ const runScheduler = async () => {
 
 setInterval(runScheduler, 60 * 1000);
 console.log('[Scheduler] Started - checking every 60 seconds');
+require('./post-autopilot').start(pool);
