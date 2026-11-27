@@ -90,7 +90,7 @@ async function ensure(pool, opts = {}) {
   const rows = ex.rows.map((r) => ({ content: String(r.content || ''), t: new Date(r.scheduled_time).getTime() }));
   const lastUse = new Map(); for (const r of rows) for (let i = 0; i < BANK.length; i++) if (r.content.startsWith(BANK[i].text)) lastUse.set(i, Math.max(lastUse.get(i) || 0, r.t));
   // pictures for posts that are already scheduled without one
-  for (const b of BANK) { try { await pool.query(`UPDATE posts SET media = $1 WHERE status = 'scheduled' AND media::text = '[]' AND content = $2`, [mediaOf(b), bodyOf(b)]); } catch (e) { console.error('[Autopilot] picture update:', e.message); } }
+  for (const b of BANK) { try { await pool.query(`UPDATE posts SET media = $1 WHERE status = 'scheduled' AND COALESCE(media::text, '') IN ('', '[]') AND content = $2`, [mediaOf(b), bodyOf(b)]); } catch (e) { console.error('[Autopilot] picture update:', e.message); } }
   let added = 0;
   for (const slot of slotsFor(now, 7)) {
     const tt = slot.at.getTime();
