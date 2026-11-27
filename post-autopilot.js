@@ -5,7 +5,7 @@
 const SITE = process.env.SOCIAL_AUTOPILOT_SITE || 'https://nnit-enterprise-web-production.up.railway.app';
 const TZ = 'Europe/Berlin';
 const SLOTS = [{ h: 9, platforms: ['facebook', 'linkedin'] }, { h: 13, platforms: ['facebook', 'linkedin'] }, { h: 18, platforms: ['facebook'] }];
-const CF = '/nnit-chromaforce/index.html', DI = '/nnit-district/index.html', ML = '/nnit-mobility-lab/index.html', HOME = '/promo/index.html';
+const CF = '/nnit-chromaforce/index.html', DI = '/nnit-district/index.html', ML = '/nnit-mobility-lab/index.html', HOME = '/promo/index.html', FIT = '/nnit-fitness/index.html', HEA = '/nnit-health/index.html';
 const T = (text, path, tags) => ({ text, path, tags });
 const BANK = [
   T('NNIT Chromaforce is a 3D action game that runs right in your browser. Nine districts, partners fighting beside you, and ranks from Rookie to Legendary. Free to play.', CF, '#browsergame #freetoplay #action'),
@@ -44,9 +44,13 @@ const BANK = [
   T('NNIT District: Squad-Shooter im Browser. Wähle Engineer, Scout, Medic oder Sentinel und tritt mit vier Mitspielern gegen fünf Rivalen-Bots an. Kostenlos.', DI, '#shooter #browsergame #kostenlos'),
   T('NNIT Mobility Lab: Entwirf einen vierbeinigen Wasserstoff-Läufer oder einen fliegenden Kamera-Roboter und simuliere ihn. Werte sind Simulationsschätzungen.', ML, '#robotik #technik #simulation'),
   T('Aus Minden für alle: kostenlose Browser-Spiele und Werkzeuge von NNIT Enterprise. Schau vorbei und spiel mit.', HOME, '#indiegame #minden #kostenlos'),
+  T('NNIT Fitness Tracker: log your runs, walks, rides and workouts, set a weekly goal and watch your streak. Free, and your data stays in your browser.', FIT, '#fitness #workoutlog #nodownload'),
+  T('The common public guideline for adults is about 150 minutes of moderate activity a week. Set your own goal and track it in NNIT Fitness Tracker. General fitness log, not medical advice.', FIT, '#fitness #weeklygoal #healthyhabits'),
+  T('NNIT Health Companion: one daily log for water, sleep, steps, mood and weight, plus a BMI calculator. Your data stays in your browser. Not medical advice.', HEA, '#wellness #habits #nodownload'),
+  T('Small daily habits add up. Log water, sleep and steps in NNIT Health Companion, free in your browser. A personal wellness log, not medical advice.', HEA, '#wellness #dailyhabits #selfcare'),
 ];
 /* social-photos-v1 */
-const IMG = { lantern: '/promo/img/lantern-knight-square.png', office: '/promo/img/office-suite-square.png', [CF]: '/promo/img/chromaforce-square.png', [DI]: '/promo/img/district-square.png', [ML]: '/promo/img/mobility-lab-square.png', [HOME]: '/promo/img/nnit-home-og.jpg' };
+const IMG = { lantern: '/promo/img/lantern-knight-square.png', office: '/promo/img/office-suite-square.png', [CF]: '/promo/img/chromaforce-square.png', [DI]: '/promo/img/district-square.png', [ML]: '/promo/img/mobility-lab-square.png', [HOME]: '/promo/img/nnit-home-og.jpg', [FIT]: '/promo/img/fitness-square.png', [HEA]: '/promo/img/health-square.png' };
 const imageOf = (b) => SITE + (/Lantern Knight/.test(b.text) ? IMG.lantern : /Office Suite/.test(b.text) ? IMG.office : IMG[b.path]);
 const mediaOf = (b) => JSON.stringify([{ type: 'image', url: imageOf(b) }]);
 const bodyOf = (b) => `${b.text}\n\n${SITE}${b.path}\n\n${b.tags}`;
@@ -94,7 +98,7 @@ async function ensure(pool, opts = {}) {
   /* social-photos-v3 */
   try {
     const bare = await pool.query(`SELECT id, content FROM posts WHERE status = 'scheduled' AND scheduled_time IS NOT NULL AND COALESCE(media::text, '') IN ('', '[]')`);
-    for (const r of bare.rows || []) { const t = String(r.content || ''); const p = /Chromaforce/i.test(t) ? CF : /NNIT District/i.test(t) ? DI : /Mobility Lab/i.test(t) ? ML : /Lantern Knight/i.test(t) ? 'lantern' : /Office Suite/i.test(t) ? 'office' : HOME; await pool.query('UPDATE posts SET media = $1 WHERE id = $2', [JSON.stringify([{ type: 'image', url: SITE + IMG[p] }]), r.id]); }
+    for (const r of bare.rows || []) { const t = String(r.content || ''); const p = /Fitness Tracker/i.test(t) ? FIT : /Health Companion/i.test(t) ? HEA : /Chromaforce/i.test(t) ? CF : /NNIT District/i.test(t) ? DI : /Mobility Lab/i.test(t) ? ML : /Lantern Knight/i.test(t) ? 'lantern' : /Office Suite/i.test(t) ? 'office' : HOME; await pool.query('UPDATE posts SET media = $1 WHERE id = $2', [JSON.stringify([{ type: 'image', url: SITE + IMG[p] }]), r.id]); }
   } catch (e) { console.error('[Autopilot] picture update by text:', e.message); }
   let added = 0;
   for (const slot of slotsFor(now, 7)) {
