@@ -2158,18 +2158,21 @@ const publishToLinkedin = async (post, account) => {
   const token = account.access_token;
   const urn = account.account_id;
   if (!token || !urn) throw new Error('LinkedIn: missing token or URN');
-  /* social-photos-li-v1 */
+  /* social-photos-li-v2 */
   const liMedia = (() => { try { const m = typeof post.media === 'string' ? JSON.parse(post.media) : post.media; return Array.isArray(m) ? m : []; } catch (e) { return []; } })();
   const liImg = liMedia.find(x => x && x.type === 'image' && /^https:\/\//.test(x.url || ''));
   if (liImg) {
     try {
-      const H = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Restli-Protocol-Version': '2.0.0' };
-      const reg = await axios.post('https://api.linkedin.com/v2/assets?action=registerUpload', { registerUploadRequest: { recipes: ['urn:li:digitalmediarecipe:feedshare-image'], owner: `urn:li:person:${urn}`, serviceRelationships: [{ relationshipType: 'OWNER', identifier: 'urn:li:userGeneratedContent' }] } }, { headers: H });
-      const up = reg.data.value.uploadMechanism['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest'].uploadUrl; const asset = reg.data.value.asset;
+      const LV = process.env.LINKEDIN_API_VERSION || '202609';
+      const H = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Restli-Protocol-Version': '2.0.0', 'LinkedIn-Version': LV };
+      const owner = `urn:li:person:${urn}`;
+      const init = await axios.post('https://api.linkedin.com/rest/images?action=initializeUpload', { initializeUploadRequest: { owner } }, { headers: H });
+      const up = init.data.value.uploadUrl; const image = init.data.value.image;
       const bytes = await axios.get(liImg.url, { responseType: 'arraybuffer' });
-      await axios.put(up, bytes.data, { headers: { Authorization: `Bearer ${token}`, 'Content-Type': bytes.headers && bytes.headers['content-type'] || 'image/png' }, maxBodyLength: Infinity });
-      const pr = await axios.post('https://api.linkedin.com/v2/ugcPosts', { author: `urn:li:person:${urn}`, lifecycleState: 'PUBLISHED', specificContent: { 'com.linkedin.ugc.ShareContent': { shareCommentary: { text: post.content }, shareMediaCategory: 'IMAGE', media: [{ status: 'READY', media: asset }] } }, visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' } }, { headers: H });
-      return { platform: 'linkedin', success: true, post_id: pr.data.id, with_image: true };
+      await axios.put(up, bytes.data, { headers: { Authorization: `Bearer ${token}`, 'Content-Type': (bytes.headers && bytes.headers['content-type']) || 'image/png' }, maxBodyLength: Infinity });
+      const commentary = String(post.content || '').replace(/[\\|{}@\[\]()<>*_~]/g, (m) => '\\' + m);
+      const pr = await axios.post('https://api.linkedin.com/rest/posts', { author: owner, commentary, visibility: 'PUBLIC', distribution: { feedDistribution: 'MAIN_FEED', targetEntities: [], thirdPartyDistributionChannels: [] }, content: { media: { id: image, altText: 'NNIT Enterprise' } }, lifecycleState: 'PUBLISHED', isReshareDisabledByAuthor: false }, { headers: H });
+      return { platform: 'linkedin', success: true, post_id: (pr.headers && pr.headers['x-restli-id']) || (pr.data && pr.data.id) || 'created', with_image: true };
     } catch (e) { console.error('[Scheduler] LinkedIn photo failed, sending text: ' + ((e.response && e.response.data && (e.response.data.message || JSON.stringify(e.response.data).slice(0, 160))) || e.message)); }
   }
   const r = await axios.post('https://api.linkedin.com/v2/ugcPosts', { author: `urn:li:person:${urn}`, lifecycleState: 'PUBLISHED', specificContent: { 'com.linkedin.ugc.ShareContent': { shareCommentary: { text: post.content }, shareMediaCategory: 'NONE' } }, visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' } }, { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Restli-Protocol-Version': '2.0.0' } });
