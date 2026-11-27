@@ -91,6 +91,11 @@ async function ensure(pool, opts = {}) {
   const lastUse = new Map(); for (const r of rows) for (let i = 0; i < BANK.length; i++) if (r.content.startsWith(BANK[i].text)) lastUse.set(i, Math.max(lastUse.get(i) || 0, r.t));
   // pictures for posts that are already scheduled without one
   for (const b of BANK) { try { await pool.query(`UPDATE posts SET media = $1 WHERE status = 'scheduled' AND COALESCE(media::text, '') IN ('', '[]') AND content = $2`, [mediaOf(b), bodyOf(b)]); } catch (e) { console.error('[Autopilot] picture update:', e.message); } }
+  /* social-photos-v3 */
+  try {
+    const bare = await pool.query(`SELECT id, content FROM posts WHERE status = 'scheduled' AND scheduled_time IS NOT NULL AND COALESCE(media::text, '') IN ('', '[]')`);
+    for (const r of bare.rows || []) { const t = String(r.content || ''); const p = /Chromaforce/i.test(t) ? CF : /NNIT District/i.test(t) ? DI : /Mobility Lab/i.test(t) ? ML : /Lantern Knight/i.test(t) ? 'lantern' : /Office Suite/i.test(t) ? 'office' : HOME; await pool.query('UPDATE posts SET media = $1 WHERE id = $2', [JSON.stringify([{ type: 'image', url: SITE + IMG[p] }]), r.id]); }
+  } catch (e) { console.error('[Autopilot] picture update by text:', e.message); }
   let added = 0;
   for (const slot of slotsFor(now, 7)) {
     const tt = slot.at.getTime();
