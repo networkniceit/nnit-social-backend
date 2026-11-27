@@ -1426,7 +1426,7 @@ app.post('/api/posts/:postId/publish', async (req, res) => {
     if (postResult.rows.length === 0) return res.status(404).json({ error: 'Post not found' });
 
     const post = postResult.rows[0];
-    const platforms = Array.isArray(post.platforms) ? post.platforms : JSON.parse(post.platforms || '[]');
+    let platforms = post.platforms; if (typeof platforms === 'string') { try { platforms = JSON.parse(platforms || '[]'); } catch (e) { platforms = []; } } if (typeof platforms === 'string') { try { platforms = JSON.parse(platforms); } catch (e) { platforms = []; } } if (!Array.isArray(platforms)) platforms = [];
     const content = post.content;
     const results = {};
 
@@ -2132,6 +2132,15 @@ const publishToFacebook = async (post, account) => {
   const token = account.page_access_token || account.access_token;
   const pageId = account.page_id || account.account_id;
   if (!token || !pageId) throw new Error('Facebook: missing page token or page ID');
+  /* social-photos-v1 */
+  const fbMedia = (() => { try { const m = typeof post.media === 'string' ? JSON.parse(post.media) : post.media; return Array.isArray(m) ? m : []; } catch (e) { return []; } })();
+  const img = fbMedia.find(x => x && x.type === 'image' && /^https:\/\//.test(x.url || ''));
+  if (img) {
+    try {
+      const p = await axios.post(`https://graph.facebook.com/v18.0/${pageId}/photos`, { url: img.url, caption: post.content, access_token: token });
+      return { platform: 'facebook', success: true, post_id: p.data.post_id || p.data.id, with_image: true };
+    } catch (e) { console.error('[Scheduler] Facebook photo failed, sending text: ' + (e.response?.data?.error?.message || e.message)); }
+  }
   const r = await axios.post(`https://graph.facebook.com/v18.0/${pageId}/feed`, { message: post.content, access_token: token });
   return { platform: 'facebook', success: true, post_id: r.data.id };
 };
@@ -2203,12 +2212,12 @@ const runScheduler = async () => {
             await pool.query('UPDATE posts SET status=$1, results=$2 WHERE id=$3', ['processing', JSON.stringify(results), post.id]);
           });
         } catch (err) {
-          results[platform] = { success: false, error: err.message };
+          results[platform] = { success: false, error: (err.response && err.response.data && err.response.data.error && err.response.data.error.message) || err.message };
         }
       }
       const delivery = deliveryStatus(results);
       await pool.query(`UPDATE posts SET status = $1, results = $2, published_at = $3 WHERE id = $4`, [delivery.status, JSON.stringify(results), delivery.delivered ? new Date().toISOString() : null, post.id]);
-      console.log(`[Scheduler] Post ${post.id} processed`);
+      console.log(`[Scheduler] Post ${post.id} processed: ` + (platforms.length ? platforms.map(p => p + '=' + (results[p] && results[p].success ? 'ok' : 'FAILED ' + String((results[p] && results[p].error) || 'no result').slice(0, 160))).join('; ') : 'NO PLATFORMS ON THIS POST'));
     }
   } catch (err) {
     console.error('[Scheduler] Error:', err.message);

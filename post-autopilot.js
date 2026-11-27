@@ -45,6 +45,10 @@ const BANK = [
   T('NNIT Mobility Lab: Entwirf einen vierbeinigen Wasserstoff-Läufer oder einen fliegenden Kamera-Roboter und simuliere ihn. Werte sind Simulationsschätzungen.', ML, '#robotik #technik #simulation'),
   T('Aus Minden für alle: kostenlose Browser-Spiele und Werkzeuge von NNIT Enterprise. Schau vorbei und spiel mit.', HOME, '#indiegame #minden #kostenlos'),
 ];
+/* social-photos-v1 */
+const IMG = { lantern: '/promo/img/lantern-knight-square.png', office: '/promo/img/office-suite-square.png', [CF]: '/promo/img/chromaforce-square.png', [DI]: '/promo/img/district-square.png', [ML]: '/promo/img/mobility-lab-square.png', [HOME]: '/promo/img/nnit-home-og.jpg' };
+const imageOf = (b) => SITE + (/Lantern Knight/.test(b.text) ? IMG.lantern : /Office Suite/.test(b.text) ? IMG.office : IMG[b.path]);
+const mediaOf = (b) => JSON.stringify([{ type: 'image', url: imageOf(b) }]);
 const bodyOf = (b) => `${b.text}\n\n${SITE}${b.path}\n\n${b.tags}`;
 
 // Berlin wall-clock hour -> UTC Date (handles summer/winter time)
@@ -85,6 +89,8 @@ async function ensure(pool, opts = {}) {
   const ex = await pool.query(`SELECT content, scheduled_time FROM posts WHERE scheduled_time > $1`, [new Date(now.getTime() - 14 * 864e5).toISOString()]);
   const rows = ex.rows.map((r) => ({ content: String(r.content || ''), t: new Date(r.scheduled_time).getTime() }));
   const lastUse = new Map(); for (const r of rows) for (let i = 0; i < BANK.length; i++) if (r.content.startsWith(BANK[i].text)) lastUse.set(i, Math.max(lastUse.get(i) || 0, r.t));
+  // pictures for posts that are already scheduled without one
+  for (const b of BANK) { try { await pool.query(`UPDATE posts SET media = $1 WHERE status = 'scheduled' AND media::text = '[]' AND content = $2`, [mediaOf(b), bodyOf(b)]); } catch (e) { console.error('[Autopilot] picture update:', e.message); } }
   let added = 0;
   for (const slot of slotsFor(now, 7)) {
     const tt = slot.at.getTime();
@@ -100,7 +106,7 @@ async function ensure(pool, opts = {}) {
       for (let i = 0; i < BANK.length; i++) { if ((lastUse.get(i) || 0) === 0 && !sameDay.some((r) => r.content.includes(SITE + BANK[i].path))) { pick = i; best = 0; break; } }
     }
     const content = bodyOf(BANK[pick]);
-    await pool.query(`INSERT INTO posts (client_id, content, platforms, scheduled_time, media, hashtags, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, 'scheduled', NOW())`, [String(clientId), content, JSON.stringify(slot.platforms), slot.at.toISOString(), '[]', '[]']);
+    await pool.query(`INSERT INTO posts (client_id, content, platforms, scheduled_time, media, hashtags, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, 'scheduled', NOW())`, [String(clientId), content, JSON.stringify(slot.platforms), slot.at.toISOString(), mediaOf(BANK[pick]), '[]']);
     rows.push({ content, t: tt }); lastUse.set(pick, tt); added++;
   }
   return { added, clientId };
@@ -114,4 +120,4 @@ function start(pool) {
   setTimeout(tick, 30 * 1000); const t = setInterval(tick, 3 * 3600 * 1000); if (t.unref) t.unref();
   console.log('[Autopilot] Started - keeps 7 days of posts scheduled'); return true;
 }
-module.exports = { start, ensure, slotsFor, BANK, bodyOf, berlinToUtc };
+module.exports = { start, ensure, slotsFor, BANK, bodyOf, berlinToUtc, imageOf, mediaOf };
