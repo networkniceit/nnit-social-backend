@@ -1183,7 +1183,7 @@ ${includeHashtags ? '- Include 3-5 relevant hashtags at the end' : '- No hashtag
 
 Return only the caption, nothing else.`;
 
-    const completion = await groq.chat.completions.create({
+    const completion = await groqCreate({
       model: 'llama-3.3-70b-versatile',
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.8,
@@ -1260,7 +1260,7 @@ Requirements:
 
 Format: #hashtag1 #hashtag2 #hashtag3`;
 
-    const completion = await groq.chat.completions.create({
+    const completion = await groqCreate({
       model: 'llama-3.3-70b-versatile',
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.7,
@@ -2153,6 +2153,21 @@ const publishToInstagram = async (post, account) => {
   const publishRes = await axios.post(`https://graph.facebook.com/v18.0/${igId}/media_publish`, { creation_id: mediaRes.data.id, access_token: token });
   return { platform: 'instagram', success: true, post_id: publishRes.data.id };
 };
+
+/* groq-model-fallback-v1 */
+const GROQ_MODELS = [process.env.GROQ_MODEL, 'llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant', 'openai/gpt-oss-20b'].filter(Boolean);
+async function groqCreate(params) {
+  let last;
+  for (const m of GROQ_MODELS) {
+    const p = Object.assign({}, params, { model: m });
+    if (m.startsWith('openai/gpt-oss')) { p.reasoning_effort = 'low'; p.max_tokens = Math.max(p.max_tokens || 0, 800); }
+    try { return await groq.chat.completions.create(p); } catch (e) {
+      last = e; const msg = String((e && e.error && e.error.error && e.error.error.message) || (e && e.message) || '');
+      if (!(e && [400, 403, 404].includes(e.status) && /model/i.test(msg))) throw e;
+    }
+  }
+  throw last;
+}
 
 const publishToLinkedin = async (post, account) => {
   const token = account.access_token;
