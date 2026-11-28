@@ -4,7 +4,7 @@
 // The existing scheduler (runScheduler) publishes them. Switch off with SOCIAL_AUTOPILOT=0.
 const SITE = process.env.SOCIAL_AUTOPILOT_SITE || 'https://nnit-enterprise-web-production.up.railway.app';
 const TZ = 'Europe/Berlin';
-const SLOTS = [{ h: 9, platforms: ['facebook', 'linkedin'] }, { h: 13, platforms: ['facebook', 'linkedin'] }, { h: 18, platforms: ['facebook'] }];
+const SLOTS = [{ h: 9, platforms: ['facebook', 'linkedin'] }, { h: 13, platforms: ['facebook', 'linkedin', 'instagram'] }, { h: 18, platforms: ['facebook'] }];
 const CF = '/nnit-chromaforce/index.html', DI = '/nnit-district/index.html', ML = '/nnit-mobility-lab/index.html', HOME = '/promo/index.html', FIT = '/nnit-fitness/index.html', HEA = '/nnit-health/index.html';
 const T = (text, path, tags) => ({ text, path, tags });
 const BANK = [
