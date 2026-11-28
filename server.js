@@ -2128,6 +2128,8 @@ module.exports = app;
 // POST SCHEDULER - runs every 60 seconds
 // ================================================================
 
+const scheduledViaRoutes = require('./social-delegate').makePublishers(axios, PORT);
+
 const publishToFacebook = async (post, account) => {
   const token = account.page_access_token || account.access_token;
   const pageId = account.page_id || account.account_id;
@@ -2145,14 +2147,7 @@ const publishToFacebook = async (post, account) => {
   return { platform: 'facebook', success: true, post_id: r.data.id };
 };
 
-const publishToInstagram = async (post, account) => {
-  const token = account.access_token;
-  const igId = account.instagram_account_id;
-  if (!token || !igId) throw new Error('Instagram: missing token or account ID');
-  const mediaRes = await axios.post(`https://graph.facebook.com/v18.0/${igId}/media`, { caption: post.content, media_type: 'TEXT', access_token: token });
-  const publishRes = await axios.post(`https://graph.facebook.com/v18.0/${igId}/media_publish`, { creation_id: mediaRes.data.id, access_token: token });
-  return { platform: 'instagram', success: true, post_id: publishRes.data.id };
-};
+const publishToInstagram = (post) => scheduledViaRoutes.instagram(post); /* social-delegate-v1 */
 
 /* groq-model-fallback-v1 */
 const GROQ_MODELS = [process.env.GROQ_MODEL, 'llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant', 'openai/gpt-oss-20b'].filter(Boolean);
@@ -2201,13 +2196,9 @@ const publishToTiktok = async (post, account, checkpoint) => {
   return tiktokPublisher.publish({ content: post.content, videoUrl: video.url, tiktok: video.tiktok }, checkpoint);
 };
 
-const publishToYoutube = async (post, account) => {
-  return { platform: 'youtube', success: false, skipped: true, reason: 'YouTube requires video content' };
-};
+const publishToYoutube = (post) => scheduledViaRoutes.youtube(post);
 
-const publishToTwitter = async (post, account) => {
-  return { platform: 'twitter', success: false, skipped: true, reason: 'Twitter requires paid API subscription' };
-};
+const publishToTwitter = (post) => scheduledViaRoutes.twitter(post);
 
 const platformPublishers = { facebook: publishToFacebook, instagram: publishToInstagram, linkedin: publishToLinkedin, tiktok: publishToTiktok, youtube: publishToYoutube, twitter: publishToTwitter };
 
