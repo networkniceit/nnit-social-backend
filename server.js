@@ -713,6 +713,9 @@ app.delete('/api/auth/facebook/disconnect', async (req, res) => {
 // TIKTOK OAuth & INTEGRATION ROUTES
 // ================================================================
 
+// tiktok-verify-v1: TikTok URL prefix verification file
+app.get('/tiktokDKu9aGFqsj1kTzjtfedknnf9gWX1l7qj.txt', (req, res) => res.type('text/plain').send('tiktok-developers-site-verification=DKu9aGFqsj1kTzjtfedknnf9gWX1l7qj'));
+
 app.get('/api/auth/tiktok', (req, res) => {
   const TIKTOK_CLIENT_KEY = process.env.TIKTOK_CLIENT_KEY;
   const REDIRECT_URI = `${process.env.BACKEND_URL}/api/auth/tiktok/callback`;
