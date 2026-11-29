@@ -61,6 +61,23 @@ function berlinToUtc(y, m, d, h) {
   let guess = Date.UTC(y, m - 1, d, h, 0); guess -= off(guess); guess = Date.UTC(y, m - 1, d, h, 0) - off(guess);
   return new Date(guess);
 }
+
+// Berlin wall-clock hour of a date (used to find the 13:00 slot posts)
+function berlinHour(d) { return +new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hourCycle: 'h23', hour: 'numeric' }).format(d); }
+// Which already-scheduled posts must also go to Instagram: the 13:00 Berlin slot, with a picture, Facebook+LinkedIn but not Instagram yet.
+function instagramUpgrades(rows) {
+  const out = [];
+  for (const r of rows || []) {
+    let pl = r.platforms; try { pl = typeof pl === 'string' ? JSON.parse(pl) : pl; } catch (e) { pl = null; }
+    if (!Array.isArray(pl) || !pl.includes('linkedin') || pl.includes('instagram')) continue;
+    let m = r.media; try { m = typeof m === 'string' ? JSON.parse(m || '[]') : (m || []); } catch (e) { m = []; }
+    if (!Array.isArray(m) || !m.some((x) => x && x.type === 'image' && /^https:\/\//.test(x.url || ''))) continue;
+    const t = new Date(r.scheduled_time); if (isNaN(t) || berlinHour(t) !== 13) continue;
+    out.push({ id: r.id, platforms: pl.concat('instagram') });
+  }
+  return out;
+}
+
 function slotsFor(now = new Date(), days = 7) {
   const out = [];
   for (let i = 0; i <= days; i++) {
@@ -100,6 +117,11 @@ async function ensure(pool, opts = {}) {
     const bare = await pool.query(`SELECT id, content FROM posts WHERE status = 'scheduled' AND scheduled_time IS NOT NULL AND COALESCE(media::text, '') IN ('', '[]')`);
     for (const r of bare.rows || []) { const t = String(r.content || ''); const p = /Fitness Tracker/i.test(t) ? FIT : /Health Companion/i.test(t) ? HEA : /Chromaforce/i.test(t) ? CF : /NNIT District/i.test(t) ? DI : /Mobility Lab/i.test(t) ? ML : /Lantern Knight/i.test(t) ? 'lantern' : /Office Suite/i.test(t) ? 'office' : HOME; await pool.query('UPDATE posts SET media = $1 WHERE id = $2', [JSON.stringify([{ type: 'image', url: SITE + IMG[p] }]), r.id]); }
   } catch (e) { console.error('[Autopilot] picture update by text:', e.message); }
+  /* instagram-upgrade-v1: posts made before Instagram joined the 13:00 slot get it too (safe to run twice) */
+  try {
+    const up = await pool.query(`SELECT id, platforms, media, scheduled_time FROM posts WHERE status = 'scheduled' AND scheduled_time > $1`, [now.toISOString()]);
+    for (const u of instagramUpgrades(up.rows)) await pool.query('UPDATE posts SET platforms = $1 WHERE id = $2', [JSON.stringify(u.platforms), u.id]);
+  } catch (e) { console.error('[Autopilot] instagram upgrade:', e.message); }
   let added = 0;
   for (const slot of slotsFor(now, 7)) {
     const tt = slot.at.getTime();
@@ -129,4 +151,4 @@ function start(pool) {
   setTimeout(tick, 30 * 1000); const t = setInterval(tick, 3 * 3600 * 1000); if (t.unref) t.unref();
   console.log('[Autopilot] Started - keeps 7 days of posts scheduled'); return true;
 }
-module.exports = { start, ensure, slotsFor, BANK, bodyOf, berlinToUtc, imageOf, mediaOf };
+module.exports = { start, ensure, slotsFor, instagramUpgrades, berlinHour, BANK, bodyOf, berlinToUtc, imageOf, mediaOf };
