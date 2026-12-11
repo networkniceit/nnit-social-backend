@@ -134,6 +134,19 @@ async function ensure(pool, opts = {}) {
     const up = await pool.query(`SELECT id, platforms, media, scheduled_time FROM posts WHERE status = 'scheduled' AND scheduled_time > $1`, [now.toISOString()]);
     for (const u of instagramUpgrades(up.rows)) await pool.query('UPDATE posts SET platforms = $1 WHERE id = $2', [JSON.stringify(u.platforms), u.id]);
   } catch (e) { console.error('[Autopilot] instagram upgrade:', e.message); }
+  /* paid-now-v1: unsent 13:00 posts already in the queue become paid-plan posts (safe to run twice) */
+  try {
+    const q = await pool.query(`SELECT id, content, scheduled_time FROM posts WHERE status = 'scheduled' AND scheduled_time > $1 ORDER BY scheduled_time`, [now.toISOString()]);
+    let n = 0;
+    for (const r of q.rows || []) {
+      const t = new Date(r.scheduled_time); if (isNaN(t) || berlinHour(t) !== 13) continue;
+      const c = String(r.content || ''); if (PAID.some((p) => c.startsWith(p.text))) continue;
+      if (!BANK.some((b) => c.startsWith(b.text))) continue;
+      const item = PAID[(Math.floor(t.getTime() / 864e5)) % PAID.length];
+      await pool.query(`UPDATE posts SET content = $1, media = $2 WHERE id = $3 AND status = 'scheduled'`, [bodyOf(item), mediaOf(item), r.id]); n++;
+    }
+    if (n) console.log(`[Autopilot] ${n} queued 13:00 post(s) now offer the paid plans`);
+  } catch (e) { console.error('[Autopilot] paid-now:', e.message); }
   let added = 0;
   for (const slot of slotsFor(now, 7)) {
     const tt = slot.at.getTime();
