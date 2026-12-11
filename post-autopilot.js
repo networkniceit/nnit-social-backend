@@ -4,7 +4,7 @@
 // The existing scheduler (runScheduler) publishes them. Switch off with SOCIAL_AUTOPILOT=0.
 const SITE = process.env.SOCIAL_AUTOPILOT_SITE || 'https://nnit-enterprise-web-production.up.railway.app';
 const TZ = 'Europe/Berlin';
-const SLOTS = [{ h: 9, platforms: ['facebook', 'linkedin'] }, { h: 13, platforms: ['facebook', 'linkedin', 'instagram'] }, { h: 18, platforms: ['facebook'] }];
+const SLOTS = [{ h: 9, platforms: ['facebook', 'linkedin'] }, { h: 13, platforms: ['facebook', 'linkedin', 'instagram'], paid: true }, { h: 18, platforms: ['facebook'] }];
 const CF = '/nnit-chromaforce/index.html', DI = '/nnit-district/index.html', ML = '/nnit-mobility-lab/index.html', HOME = '/promo/index.html', FIT = '/nnit-fitness/index.html', HEA = '/nnit-health/index.html';
 const T = (text, path, tags) => ({ text, path, tags });
 const BANK = [
@@ -51,8 +51,20 @@ const BANK = [
 ];
 /* social-photos-v1 */
 const IMG = { lantern: '/promo/img/lantern-knight-square.png', office: '/promo/img/office-suite-square.png', [CF]: '/promo/img/chromaforce-square.png', [DI]: '/promo/img/district-square.png', [ML]: '/promo/img/mobility-lab-square.png', [HOME]: '/promo/img/nnit-home-og.jpg', [FIT]: '/promo/img/fitness-square.png', [HEA]: '/promo/img/health-square.png' };
-const imageOf = (b) => SITE + (/Lantern Knight/.test(b.text) ? IMG.lantern : /Office Suite/.test(b.text) ? IMG.office : IMG[b.path]);
+const imageOf = (b) => SITE + (/Lantern Knight/.test(b.text) ? IMG.lantern : /Office Suite/.test(b.text) ? IMG.office : (IMG[b.path] || IMG[HOME]));
 const mediaOf = (b) => JSON.stringify([{ type: 'image', url: imageOf(b) }]);
+const PAID = [
+  T('NNIT Enterprise plans start at EUR 9.99 per month: VPN access, 10 GB storage and basic antivirus in one account. Pay securely with Stripe.', '/', '#vpn #antivirus #cloudstorage'),
+  T('Pro plan, EUR 29.99 per month: unlimited VPN, 100 GB storage, premium antivirus and one free course.', '/', '#vpn #cybersecurity #learning'),
+  T('Enterprise plan, EUR 99.99 per month: everything unlimited, all courses free, AI automation and priority support.', '/', '#ai #automation #business'),
+  T('One account for VPN, antivirus, cloud storage and courses. Choose your NNIT Enterprise plan, from EUR 9.99 per month.', '/', '#nnit #vpn #cloudstorage'),
+  T('Subscribe to NNIT Enterprise and keep VPN, storage and antivirus in one place. Plans from EUR 9.99 per month.', '/', '#nnit #security #subscription'),
+  T('NNIT Enterprise Tarife ab 9,99 EUR pro Monat: VPN-Zugang, 10 GB Speicher und Basis-Antivirus. Sicher bezahlen mit Stripe.', '/', '#vpn #antivirus #minden'),
+  T('Need a VPN, antivirus and cloud storage without juggling three subscriptions? NNIT Enterprise Basic is EUR 9.99 per month.', '/', '#vpn #privacy #cloud'),
+  T('Pick the plan that fits: Basic EUR 9.99, Pro EUR 29.99 or Enterprise EUR 99.99 per month. Payments run through Stripe.', '/', '#nnit #plans #subscription'),
+  T('Learning to code or protect your network? The NNIT Enterprise Pro plan includes premium antivirus, 100 GB storage and one free course.', '/', '#learntocode #cybersecurity #vpn'),
+  T('NNIT Enterprise: von einem Gründer aus Minden gebaut. Tarife ab 9,99 EUR pro Monat, Zahlung sicher über Stripe.', '/', '#minden #madeingermany #vpn'),
+];
 const bodyOf = (b) => `${b.text}\n\n${SITE}${b.path}\n\n${b.tags}`;
 
 // Berlin wall-clock hour -> UTC Date (handles summer/winter time)
@@ -83,7 +95,7 @@ function slotsFor(now = new Date(), days = 7) {
   for (let i = 0; i <= days; i++) {
     const day = new Date(now.getTime() + i * 864e5);
     const p = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(day).split('-').map(Number);
-    for (const s of SLOTS) { const at = berlinToUtc(p[0], p[1], p[2], s.h); if (at.getTime() > now.getTime() + 10 * 6e4 && at.getTime() <= now.getTime() + days * 864e5) out.push({ at, platforms: s.platforms }); }
+    for (const s of SLOTS) { const at = berlinToUtc(p[0], p[1], p[2], s.h); if (at.getTime() > now.getTime() + 10 * 6e4 && at.getTime() <= now.getTime() + days * 864e5) out.push({ at, platforms: s.platforms, paid: !!s.paid }); }
   }
   return out;
 }
@@ -136,9 +148,16 @@ async function ensure(pool, opts = {}) {
     if (best !== 0 || sameDay.some((r) => r.content.includes(SITE + BANK[pick].path))) {
       for (let i = 0; i < BANK.length; i++) { if ((lastUse.get(i) || 0) === 0 && !sameDay.some((r) => r.content.includes(SITE + BANK[i].path))) { pick = i; best = 0; break; } }
     }
-    const content = bodyOf(BANK[pick]);
-    await pool.query(`INSERT INTO posts (client_id, content, platforms, scheduled_time, media, hashtags, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, 'scheduled', NOW())`, [String(clientId), content, JSON.stringify(slot.platforms), slot.at.toISOString(), mediaOf(BANK[pick]), '[]']);
-    rows.push({ content, t: tt }); lastUse.set(pick, tt); added++;
+    let item = BANK[pick];
+    let paidPick = -1;
+    if (slot.paid) {
+      let pb = Infinity;
+      for (let i = 0; i < PAID.length; i++) { let u = 0; for (const r of rows) if (r.content.startsWith(PAID[i].text)) u = Math.max(u, r.t); if (u < pb) { pb = u; paidPick = i; } }
+      item = PAID[paidPick];
+    }
+    const content = bodyOf(item);
+    await pool.query(`INSERT INTO posts (client_id, content, platforms, scheduled_time, media, hashtags, status, created_at) VALUES ($1, $2, $3, $4, $5, $6, 'scheduled', NOW())`, [String(clientId), content, JSON.stringify(slot.platforms), slot.at.toISOString(), mediaOf(item), '[]']);
+    rows.push({ content, t: tt, paid: !!slot.paid }); if (!slot.paid) lastUse.set(pick, tt); added++;
   }
   return { added, clientId };
 }
